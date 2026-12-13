@@ -133,13 +133,13 @@
           }
 
           float meteorStreak(vec3 direction, float time) {
-            float eventTime = mod(time, 1.5);
-            if (eventTime > 1.3) return 0.0;
+            float eventTime = mod(time, 1.2);
+            if (eventTime > 1.0) return 0.0;
 
-            float eventId = floor(time / 1.5);
-            float progress = clamp(eventTime / 0.75, 0.0, 1.0);
-            float tailFade = smoothstep(0.75, 1.2, eventTime);
-            float headVisibility = 1.0 - smoothstep(1.15, 1.3, eventTime);
+            float eventId = floor(time / 1.2);
+            float progress = clamp(eventTime / 0.52, 0.0, 1.0);
+            float tailFade = smoothstep(0.57, 0.86, eventTime);
+            float headVisibility = 1.0 - smoothstep(0.88, 1.0, eventTime);
             vec2 point = vec2(
               atan(direction.z, direction.x),
               asin(clamp(direction.y, -1.0, 1.0))
@@ -151,23 +151,33 @@
               mix(-1.0, 1.0, meteorHash(eventId + 3.0)),
               mix(-0.35, 0.35, meteorHash(eventId + 4.0))
             ));
-            vec2 head = start + velocity * progress * 0.46;
-            vec2 delta = vec2(
+            vec2 perpendicular = vec2(-velocity.y, velocity.x);
+            float travelLength = 0.18;
+            float pathDistance = progress * travelLength;
+            float curvature = mix(-0.025, 0.025, meteorHash(eventId + 5.0));
+            vec2 head = start + velocity * pathDistance
+              + perpendicular * curvature * pathDistance * (1.0 - pathDistance / travelLength);
+            vec2 deltaFromStart = vec2(
+              atan(sin(point.x - start.x), cos(point.x - start.x)),
+              point.y - start.y
+            );
+            float along = dot(deltaFromStart, velocity);
+            float across = dot(deltaFromStart, perpendicular)
+              - curvature * along * (1.0 - along / travelLength);
+            vec2 deltaFromHead = vec2(
               atan(sin(point.x - head.x), cos(point.x - head.x)),
               point.y - head.y
             );
-            float along = dot(delta, velocity);
-            float across = abs(delta.x * velocity.y - delta.y * velocity.x);
-            float trailLength = progress * 0.46 * (1.0 - tailFade);
-            float trailMask = smoothstep(-trailLength, -trailLength + 0.07, along)
-              * (1.0 - smoothstep(-0.02, 0.01, along));
-            float trailGlow = exp(-across * across * 10000.0);
-            float brightTrail = exp(-across * across * 60000.0);
+            float trailStart = pathDistance * tailFade;
+            float trailMask = smoothstep(trailStart, trailStart + 0.012, along)
+              * (1.0 - smoothstep(pathDistance - 0.008, pathDistance + 0.002, along));
+            float trailGlow = exp(-across * across * 40000.0);
+            float brightTrail = exp(-across * across * 180000.0);
             float trail = trailMask
-              * (trailGlow * 0.2 + brightTrail * 0.8)
-              * exp(along * 1.7);
-            float headGlow = exp(-dot(delta, delta) * 200000.0);
-            return trail + headGlow * 0.65 * headVisibility;
+              * (trailGlow * 0.15 + brightTrail * 0.85)
+              * exp((along - pathDistance) * 1.7);
+            float headGlow = exp(-dot(deltaFromHead, deltaFromHead) * 200000.0);
+            return trail * 0.3 + headGlow * 0.65 * headVisibility;
           }
 
           void main() {
@@ -330,35 +340,38 @@
       const fireflyParameters = new Float32Array(fireflyCount * 3);
       const shapeCenterY = 3.5;
       const shapeZ = -14;
+      const cursiveAStrokes = [
+        [0.36, [[-2.2, -2.1], [-1.85, -0.35], [-0.8, 1.75], [0, 2.2]]],
+        [0.7, [[0, 2.2], [0.6, 1.35], [0.7, -0.6], [2, -2.1]]],
+        [0.9, [[-1.15, -0.45], [-0.45, -0.08], [0.3, -0.1], [1.2, -0.45]]],
+        [1, [[1.95, -2.1], [2.6, -2.55], [3.3, -1.15], [4.1, -1.65]]],
+      ];
+      const sampleCubic = (points, t) => {
+        const inverse = 1 - t;
+        const startWeight = inverse * inverse * inverse;
+        const firstControlWeight = 3 * inverse * inverse * t;
+        const secondControlWeight = 3 * inverse * t * t;
+        const endWeight = t * t * t;
+        return [
+          points[0][0] * startWeight +
+            points[1][0] * firstControlWeight +
+            points[2][0] * secondControlWeight +
+            points[3][0] * endWeight,
+          points[0][1] * startWeight +
+            points[1][1] * firstControlWeight +
+            points[2][1] * secondControlWeight +
+            points[3][1] * endWeight,
+        ];
+      };
 
       for (let i = 0; i < fireflyCount; i += 1) {
         const offset = i * 3;
         const stroke = random(0, 1);
         const strokePosition = random(0, 1);
-        let letterAX;
-        let letterAY;
-
-        if (stroke < 0.36) {
-          letterAX =
-            -2.2 + 2.2 * strokePosition + 0.18 * Math.sin(Math.PI * strokePosition);
-          letterAY = -2.2 + 4.4 * strokePosition;
-        } else if (stroke < 0.72) {
-          letterAX =
-            2.2 * strokePosition - 0.18 * Math.sin(Math.PI * strokePosition);
-          letterAY = 2.2 - 4.4 * strokePosition;
-        } else if (stroke < 0.9) {
-          letterAX = -1.25 + 2.5 * strokePosition;
-          letterAY = -0.5 + 0.2 * (1 - (2 * strokePosition - 1) ** 2);
-        } else if (stroke < 0.945) {
-          letterAX = -2.7 + 0.8 * strokePosition;
-          letterAY = -2.1 - 0.1 * strokePosition;
-        } else if (stroke < 0.99) {
-          letterAX = 1.9 + 0.8 * strokePosition;
-          letterAY = -2.2 + 0.1 * strokePosition;
-        } else {
-          letterAX = -0.18 + 0.4 * strokePosition;
-          letterAY = 2.05 + 0.3 * Math.sin(Math.PI * strokePosition);
-        }
+        const [, strokePoints] = cursiveAStrokes.find(
+          ([strokeLimit]) => stroke < strokeLimit,
+        );
+        const [letterAX, letterAY] = sampleCubic(strokePoints, strokePosition);
 
         const heartAngle = random(0, Math.PI * 2);
         const heartSin = Math.sin(heartAngle);
@@ -413,9 +426,28 @@
           varying float vBrightness;
           varying float vTint;
           void main() {
-            float morph = 0.5 - 0.5 * cos(time * 0.7853981634);
+            float cycleTime = mod(time, 20.0);
+            float morph = 0.0;
+            if (cycleTime >= 2.0 && cycleTime < 8.0) {
+              morph = smoothstep(2.0, 8.0, cycleTime);
+            } else if (cycleTime >= 8.0 && cycleTime < 11.0) {
+              morph = 1.0;
+            } else if (cycleTime >= 11.0 && cycleTime < 17.0) {
+              morph = 1.0 - smoothstep(11.0, 17.0, cycleTime);
+            }
+            float heartBeatWindow = smoothstep(8.0, 8.2, cycleTime)
+              * (1.0 - smoothstep(10.4, 11.0, cycleTime));
+            float firstBeatDistance = (cycleTime - 8.5) / 0.12;
+            float secondBeatDistance = (cycleTime - 9.6) / 0.12;
+            float heartbeat = 1.0
+              + heartBeatWindow * (
+                0.1 * exp(-firstBeatDistance * firstBeatDistance)
+                + 0.1 * exp(-secondBeatDistance * secondBeatDistance)
+              );
             float phase = fireflyParameters.x;
             vec3 currentPosition = mix(letterAPosition, heartPosition, morph);
+            currentPosition.xy = vec2(0.0, 3.5)
+              + (currentPosition.xy - vec2(0.0, 3.5)) * heartbeat;
             currentPosition.x += sin(time * 1.8 + phase) * 0.045;
             currentPosition.y += cos(time * 2.1 + phase * 1.3) * 0.045;
             vec4 viewPosition = modelViewMatrix * vec4(currentPosition, 1.0);
@@ -424,7 +456,8 @@
               fireflyParameters.y * (240.0 / max(-viewPosition.z, 1.0)),
               24.0
             );
-            vBrightness = 0.55 + 0.45 * sin(time * 2.4 + phase);
+            vBrightness = (0.55 + 0.45 * sin(time * 2.4 + phase))
+              * (1.0 + (heartbeat - 1.0) * 1.5);
             vTint = fireflyParameters.z;
           }
         `,
