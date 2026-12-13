@@ -82,11 +82,15 @@
       moonlight.position.set(-20, 35, -15);
       scene.add(moonlight);
 
+      const milkyWayNormal = new THREE.Vector3(0.72, 0.38, 0.58).normalize();
       const skyGeometry = new THREE.SphereGeometry(110, 32, 24);
       const skyMaterial = new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
-        uniforms: { time: { value: 0 } },
+        uniforms: {
+          time: { value: 0 },
+          galaxyNormal: { value: milkyWayNormal },
+        },
         vertexShader: `
           varying vec3 vPosition;
           void main() {
@@ -97,11 +101,52 @@
         fragmentShader: `
           varying vec3 vPosition;
           uniform float time;
+          uniform vec3 galaxyNormal;
+
+          float dustHash(vec3 point) {
+            point = fract(point * 0.3183099 + vec3(0.1));
+            point *= 17.0;
+            return fract(point.x * point.y * point.z * (point.x + point.y + point.z));
+          }
+
+          float dustNoise(vec3 point) {
+            vec3 cell = floor(point);
+            vec3 local = fract(point);
+            local = local * local * (3.0 - 2.0 * local);
+            return mix(
+              mix(
+                mix(dustHash(cell), dustHash(cell + vec3(1.0, 0.0, 0.0)), local.x),
+                mix(dustHash(cell + vec3(0.0, 1.0, 0.0)), dustHash(cell + vec3(1.0, 1.0, 0.0)), local.x),
+                local.y
+              ),
+              mix(
+                mix(dustHash(cell + vec3(0.0, 0.0, 1.0)), dustHash(cell + vec3(1.0, 0.0, 1.0)), local.x),
+                mix(dustHash(cell + vec3(0.0, 1.0, 1.0)), dustHash(cell + vec3(1.0, 1.0, 1.0)), local.x),
+                local.y
+              ),
+              local.z
+            );
+          }
+
           void main() {
             float height = max(vPosition.y, 0.0);
-            vec3 horizon = vec3(0.055, 0.075, 0.13);
-            vec3 zenith = vec3(0.008, 0.018, 0.055);
+            vec3 horizon = vec3(0.035, 0.05, 0.09);
+            vec3 zenith = vec3(0.004, 0.01, 0.032);
             vec3 color = mix(horizon, zenith, smoothstep(0.0, 0.85, height));
+
+            float galacticLatitude = dot(vPosition, galaxyNormal);
+            float galacticBand = exp(-galacticLatitude * galacticLatitude * 18.0);
+            float galacticHalo = exp(-galacticLatitude * galacticLatitude * 5.0);
+            float dustClouds = dustNoise(vPosition * 24.0);
+            float purpleDensity = smoothstep(0.18, 0.82, dustClouds);
+            vec3 warmDust = vec3(0.07, 0.052, 0.03);
+            vec3 purpleDust = vec3(0.055, 0.04, 0.11);
+            vec3 dustTint = mix(warmDust, purpleDust, purpleDensity);
+            float haze = galacticBand * (0.35 + 0.45 * purpleDensity);
+            float dustLanes = galacticBand * (1.0 - smoothstep(0.2, 0.58, dustClouds)) * 0.08;
+            color += vec3(0.008, 0.014, 0.035) * galacticHalo;
+            color += dustTint * haze;
+            color *= 1.0 - dustLanes;
 
             float azimuth = atan(vPosition.z, vPosition.x);
             float drift = time * 0.08;
@@ -143,21 +188,54 @@
       scene.add(new THREE.Mesh(skyGeometry, skyMaterial));
 
       const random = (min, max) => min + Math.random() * (max - min);
-      const starCount = 1800;
+      const milkyWayStarCount = 3600;
+      const starCount = milkyWayStarCount + 1800;
       const starPositions = new Float32Array(starCount * 3);
       const starSizes = new Float32Array(starCount);
       const starPhases = new Float32Array(starCount);
+      const milkyWayAxisA = new THREE.Vector3()
+        .crossVectors(milkyWayNormal, new THREE.Vector3(0, 1, 0))
+        .normalize();
+      const milkyWayAxisB = new THREE.Vector3()
+        .crossVectors(milkyWayNormal, milkyWayAxisA)
+        .normalize();
+      const direction = new THREE.Vector3();
 
       for (let i = 0; i < starCount; i += 1) {
-        const azimuth = Math.random() * Math.PI * 2;
-        const elevation = random(0.04, Math.PI / 2);
+        if (i < milkyWayStarCount) {
+          do {
+            const angle = random(0, Math.PI * 2);
+            const latitude =
+              (Math.random() +
+                Math.random() +
+                Math.random() +
+                Math.random() -
+                2) *
+              0.12;
+            direction
+              .copy(milkyWayAxisA)
+              .multiplyScalar(Math.cos(angle) * Math.cos(latitude))
+              .addScaledVector(
+                milkyWayAxisB,
+                Math.sin(angle) * Math.cos(latitude),
+              )
+              .addScaledVector(milkyWayNormal, Math.sin(latitude));
+          } while (direction.y < 0.03);
+          starSizes[i] = random(0.7, 2.6);
+        } else {
+          const azimuth = Math.random() * Math.PI * 2;
+          const elevation = random(0.04, Math.PI / 2);
+          direction.set(
+            Math.cos(elevation) * Math.cos(azimuth),
+            Math.sin(elevation),
+            Math.cos(elevation) * Math.sin(azimuth),
+          );
+          starSizes[i] = random(1.2, 4.0);
+        }
         const radius = 96;
-        starPositions[i * 3] =
-          radius * Math.cos(elevation) * Math.cos(azimuth);
-        starPositions[i * 3 + 1] = radius * Math.sin(elevation);
-        starPositions[i * 3 + 2] =
-          radius * Math.cos(elevation) * Math.sin(azimuth);
-        starSizes[i] = random(1.2, 4.0);
+        starPositions[i * 3] = radius * direction.x;
+        starPositions[i * 3 + 1] = radius * direction.y;
+        starPositions[i * 3 + 2] = radius * direction.z;
         starPhases[i] = random(0, Math.PI * 2);
       }
 
