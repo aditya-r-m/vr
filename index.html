@@ -232,11 +232,11 @@
             float cloudShape = smoothstep(0.28, 0.58, broadClouds);
             float silverLining = smoothstep(0.42, 0.72, broadClouds + detail * 0.04);
             float hemisphereFade = smoothstep(0.0, 10.0, -vCloudPosition.y);
-            vec3 shadow = vec3(0.36, 0.46, 0.62);
-            vec3 cloud = vec3(0.82, 0.88, 0.98);
+            vec3 shadow = vec3(0.64, 0.67, 0.72);
+            vec3 cloud = vec3(0.88, 0.91, 0.97);
             vec3 color = mix(shadow, cloud, cloudShape);
             color += vec3(0.12, 0.14, 0.17) * silverLining;
-            gl_FragColor = vec4(color, cloudShape * 0.9 * hemisphereFade);
+            gl_FragColor = vec4(color, hemisphereFade);
           }
         `,
       });
